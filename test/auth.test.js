@@ -29,14 +29,29 @@ test('access-key middleware protects endpoints while allowing /health, OPTIONS, 
   const base = `http://127.0.0.1:${port}`;
 
   try {
-    // 1) /health stays accessible without a key
+    // 1) /health and bare / stay accessible without a key (minimal health JSON only)
     const healthRes = await fetch(`${base}/health`);
     assert.equal(healthRes.status, 200);
     const healthBody = await healthRes.json();
-    assert.equal(healthBody.ok, true);
+    assert.deepEqual(healthBody, {
+      ok: true,
+      service: 'stream-nuvio-fusion',
+      authRequired: true
+    });
 
-    // 2) Unauthenticated and wrong-key requests return 401
-    for (const p of ['/', '/manifest.json', '/nuvio-plugin/manifest.json', '/nuvio-plugin/providers/showbox.js', '/index/share_link']) {
+    const bareRootRes = await fetch(`${base}/`);
+    assert.equal(bareRootRes.status, 200);
+    const bareRootBody = await bareRootRes.json();
+    assert.deepEqual(bareRootBody, {
+      ok: true,
+      service: 'stream-nuvio-fusion',
+      authRequired: true
+    });
+
+    // 2) Unauthenticated functional endpoints (including root relay queries) and wrong-key requests return 401
+    assert.equal((await fetch(`${base}/?id=4059&type=1`)).status, 401);
+    assert.equal((await fetch(`${base}/wrong-key/`)).status, 401);
+    for (const p of ['/manifest.json', '/logo.svg', '/nuvio-plugin/manifest.json', '/nuvio-plugin/providers/showbox.js', '/index/share_link']) {
       const noKey = await fetch(`${base}${p}`);
       assert.equal(noKey.status, 401, `expected 401 for unauthenticated ${p}`);
       const wrongKey = await fetch(`${base}/wrong-key${p}`);
@@ -51,6 +66,15 @@ test('access-key middleware protects endpoints while allowing /health, OPTIONS, 
     assert.ok(homeHtml.includes(`${base}/${KEY}/nuvio-plugin/manifest.json`));
     assert.ok(homeHtml.includes(`${base}/${KEY}/index/share_link`));
     assert.ok(homeHtml.includes(`${base}/health`));
+
+    // Query and header auth on / also return the HTML dashboard
+    const qHomeRes = await fetch(`${base}/?key=${KEY}`);
+    assert.equal(qHomeRes.status, 200);
+    assert.ok((await qHomeRes.text()).includes('<h1>Stream Nuvio Fusion</h1>'));
+
+    const hHomeRes = await fetch(`${base}/`, { headers: { 'X-API-Key': KEY } });
+    assert.equal(hHomeRes.status, 200);
+    assert.ok((await hHomeRes.text()).includes('<h1>Stream Nuvio Fusion</h1>'));
 
     const manifestRes = await fetch(`${base}/${KEY}/manifest.json`);
     assert.equal(manifestRes.status, 200);
@@ -132,6 +156,14 @@ test('server.js enforces ACCESS_KEY from environment and keeps unauthenticated /
     assert.equal(healthRes.status, 200);
     const health = await healthRes.json();
     assert.deepEqual(health, {
+      ok: true,
+      service: 'stream-nuvio-fusion',
+      authRequired: true
+    });
+
+    const rootRes = await fetch(`${base}/`);
+    assert.equal(rootRes.status, 200);
+    assert.deepEqual(await rootRes.json(), {
       ok: true,
       service: 'stream-nuvio-fusion',
       authRequired: true

@@ -110,7 +110,7 @@ router.get('/logo.svg', (req, res) => {
 router.get('/index/share_link', showboxRelay);
 
 router.get('/health', (req, res) => {
-  const authRequired = Boolean(CONFIG.accessKey);
+  const authRequired = Boolean(req.authRequired || CONFIG.accessKey);
   if (authRequired && !req.authenticated) {
     res.json({
       ok: true,
@@ -155,6 +155,15 @@ router.get('/nuvio-plugin/manifest.json', (req, res) => {
 router.use('/nuvio-plugin', express.static(PLUGIN_DIR));
 
 router.get('/', (req, res) => {
+  const authRequired = Boolean(req.authRequired || CONFIG.accessKey);
+  if (authRequired && !req.authenticated) {
+    res.json({
+      ok: true,
+      service: 'stream-nuvio-fusion',
+      authRequired: true
+    });
+    return;
+  }
   // Backward compatibility with standalone relay root queries (/?id=...&type=...)
   if (req.query && req.query.id && req.query.type) {
     showboxRelay(req, res);

@@ -120,9 +120,12 @@ function createAccessKeyMiddleware(accessKey) {
   return function accessKeyMiddleware(req, res, next) {
     if (!key) {
       if (req.authPrefix === undefined) req.authPrefix = '';
+      if (req.authRequired === undefined) req.authRequired = false;
       next();
       return;
     }
+
+    req.authRequired = true;
 
     if (req.method === 'OPTIONS') {
       next();
@@ -130,32 +133,36 @@ function createAccessKeyMiddleware(accessKey) {
     }
 
     let pathname = '/';
+    let searchParams = new URLSearchParams();
     try {
-      pathname = new URL(req.url || '/', 'http://localhost').pathname || '/';
+      const parsed = new URL(req.url || '/', 'http://localhost');
+      pathname = parsed.pathname || '/';
+      searchParams = parsed.searchParams;
     } catch (e) {
-      // Leave pathname as '/'
+      // Leave defaults
     }
 
-    // Keep /health publicly reachable for Render and Docker health checks.
-    if (pathname === '/health') {
+    const result = authenticateRequest(req, key);
+    if (result.ok) {
+      req.authenticated = true;
+      req.authPrefix = result.authPrefix;
+      if (result.method === 'path') {
+        req.url = result.strippedUrl;
+      }
+      next();
+      return;
+    }
+
+    // Keep /health and bare / publicly reachable for Render and Docker health checks.
+    const isBareRoot = pathname === '/' && !searchParams.has('id') && !searchParams.has('type');
+    if (pathname === '/health' || isBareRoot) {
       req.authenticated = false;
       if (req.authPrefix === undefined) req.authPrefix = '';
       next();
       return;
     }
 
-    const result = authenticateRequest(req, key);
-    if (!result.ok) {
-      sendUnauthorized(res);
-      return;
-    }
-
-    req.authenticated = true;
-    req.authPrefix = result.authPrefix;
-    if (result.method === 'path') {
-      req.url = result.strippedUrl;
-    }
-    next();
+    sendUnauthorized(res);
   };
 }
 

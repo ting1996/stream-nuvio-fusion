@@ -81,6 +81,8 @@ Clients can authenticate in any of these ways:
 
 When `ACCESS_KEY` is unset or empty, the service remains publicly accessible.
 
+> Both `GET /health` and bare `GET /` return a minimal `{ ok: true, service: 'stream-nuvio-fusion', authRequired: true }` response without authentication, so Render services configured with either `/` or `/health` as their Health Check Path deploy smoothly. Root relay queries (`/?id=...&type=...`) still require the key.
+
 ## Environment Variables
 
 | Variable | Default | Purpose |

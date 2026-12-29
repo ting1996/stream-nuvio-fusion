@@ -43,6 +43,10 @@ const server = http.createServer((req, res) => {
       sendJson(res, 200, { ok: true, authRequired: Boolean(accessKey) });
       return;
     }
+    if (u.pathname === '/' && !u.searchParams.get('id') && !u.searchParams.get('type') && accessKey && !req.authenticated) {
+      sendJson(res, 200, { ok: true, authRequired: true });
+      return;
+    }
     if (u.pathname !== ORIGIN_PATH && u.pathname !== '/') {
       sendJson(res, 404, { code: -1, msg: 'not found' });
       return;
