@@ -138,3 +138,19 @@ Also includes [`fly.toml`](fly.toml) and [`railway.json`](railway.json).
 ## Optional: Cloudflare Worker for Phim4K
 
 `cloudflare-worker/phim4k-proxy.mjs` strips fake PNG headers from Phim4K MPEG-TS segments at the edge (and can also relay Xem20 at `/xem20`). Deploy via Wrangler (`cd cloudflare-worker && npx wrangler deploy`) or the Cloudflare Dashboard, then set `PHIM4K_WORKER_URL` on Render.
+
+## Troubleshooting: Xem20 HTTP 520 on Render
+
+If Render logs show:
+
+```text
+[xem20] catalog "phim-bo" HTTP 520
+[xem20] catalog "phim-le" HTTP 520
+[xem20] search HTTP 520
+```
+
+`xem20.net` is dropping connections from Render's datacenter IP via Cloudflare `HTTP 520` (even when `XEM20_LOGIN`/`XEM20_PASSWORD` or `XEM20_BEARER_TOKEN` are valid). Mitigations:
+
+1. **Cloudflare Worker relay (recommended first try):** deploy the latest [`cloudflare-worker/phim4k-proxy.mjs`](cloudflare-worker/phim4k-proxy.mjs) (which forwards `authorization`, `x-xem14-*`, and upstream `Date` on `/xem20/*`) and set `PHIM4K_WORKER_URL` on Render (auto-enables `<PHIM4K_WORKER_URL>/xem20`) or set `XEM20_RELAY_URL` explicitly (plus optional `XEM20_RELAY_TOKEN` matching the Worker's `RELAY_TOKEN`). You can confirm the relay is active in authenticated `/health` (`"xem20Relay": true`) and on `/`.
+2. **Residential IP relay:** if `xem20.net` also blocks Cloudflare Worker egress, run a relay on a home machine / Vietnamese IP exposed via a free `cloudflared` tunnel and point `XEM20_RELAY_URL` to it.
+3. **Bypass Render via the Nuvio Plugin:** install `/nuvio-plugin/manifest.json` in Nuvio and configure `xem20User`/`xem20Pass` in plugin settings so Xem20 API requests originate from your device's network directly.

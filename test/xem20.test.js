@@ -331,3 +331,29 @@ test('ensureLoggedIn returns static bearerToken without calling /login', async (
   assert.equal(await p.ensureLoggedIn(true), 'static-bearer-token-123');
   assert.equal(fetchCalled, false);
 });
+
+test('ensureClockSync routes /config through relayUrl and sends X-Relay-Token', async () => {
+  const calls = [];
+  const serverDate = new Date((Math.floor(Date.now() / 1000) + 120) * 1000).toUTCString();
+  const fetchMock = async (url, opts = {}) => {
+    calls.push({ url: String(url), opts });
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: (h) => (String(h).toLowerCase() === 'date' ? serverDate : null) },
+      json: async () => ({ status: true })
+    };
+  };
+  const p = new Xem20Provider(
+    makeCfg({
+      relayUrl: 'https://relay.example.workers.dev/xem20/',
+      relayToken: 'relay-secret-xyz'
+    }),
+    { fetch: fetchMock }
+  );
+  const offset = await p.ensureClockSync(true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://relay.example.workers.dev/xem20/api/app/v1/config');
+  assert.equal(calls[0].opts.headers['X-Relay-Token'], 'relay-secret-xyz');
+  assert.ok(Math.abs(offset - 120) <= 5, `expected offset ~120s, got ${offset}s`);
+});

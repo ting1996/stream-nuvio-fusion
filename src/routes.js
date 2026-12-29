@@ -124,6 +124,7 @@ router.get('/health', (req, res) => {
     service: 'stream-nuvio-fusion',
     authRequired,
     providers: Object.keys(providers),
+    xem20Relay: Boolean(PROVIDERS.xem20 && PROVIDERS.xem20.relayUrl),
     endpoints: {
       manifest: '/manifest.json',
       nuvioPlugin: '/nuvio-plugin/manifest.json',
@@ -172,7 +173,10 @@ router.get('/', (req, res) => {
   const base = getBaseUrl(req);
   const origin = getOriginUrl(req);
   const rows = Object.values(providers)
-    .map((p) => `<li><b>${p.name}</b> <code>${p.cfg.apiUrl}</code></li>`)
+    .map((p) => {
+      const mode = p.id === 'xem20' ? ` (${p.cfg.relayUrl ? 'via relay' : 'direct'})` : '';
+      return `<li><b>${p.name}</b> <code>${p.cfg.apiUrl}</code>${mode}</li>`;
+    })
     .join('');
   res.type('html').send(
     `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Stream Nuvio Fusion</title>

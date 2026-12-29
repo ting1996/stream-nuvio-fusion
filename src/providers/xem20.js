@@ -152,9 +152,11 @@ class Xem20Provider extends BaseProvider {
     if (this.clockSyncPromise) return this.clockSyncPromise;
     this.clockSyncPromise = (async () => {
       try {
-        const res = await this.fetchImpl(`${this.cfg.apiUrl}/api/app/v1/config`, {
+        const headers = { Accept: 'application/json', 'User-Agent': XEM20_UA };
+        if (this.cfg.relayToken) headers['X-Relay-Token'] = this.cfg.relayToken;
+        const res = await this.fetchImpl(`${this.requestBaseUrl}/api/app/v1/config`, {
           method: 'GET',
-          headers: { Accept: 'application/json', 'User-Agent': XEM20_UA }
+          headers
         });
         this.absorbClockFromResponse(res);
       } catch { /* giữ offset cũ */ }
