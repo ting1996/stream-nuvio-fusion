@@ -84,6 +84,11 @@ function timingSafeMatch(a, b) {
   return crypto.timingSafeEqual(ab, bb);
 }
 
+function resolveRelayToken(env) {
+  const src = env || process.env;
+  return String(src.RELAY_TOKEN || src.ACCESS_KEY || '').trim();
+}
+
 function extractRequestToken(req, urlObj) {
   const auth = req.headers && (req.headers.authorization || req.headers.Authorization);
   if (auth && typeof auth === 'string') {
@@ -92,7 +97,9 @@ function extractRequestToken(req, urlObj) {
   }
   const hdr = req.headers && (req.headers['x-relay-token'] || req.headers['X-Relay-Token']);
   if (hdr && typeof hdr === 'string') return hdr.trim();
-  const qp = urlObj.searchParams.get('token');
+  const apiKey = req.headers && (req.headers['x-api-key'] || req.headers['X-API-Key']);
+  if (apiKey && typeof apiKey === 'string') return apiKey.trim();
+  const qp = urlObj.searchParams.get('token') || urlObj.searchParams.get('key');
   if (qp) return qp.trim();
   return '';
 }
@@ -271,7 +278,7 @@ function createCookieManager(opts = {}) {
   }
 
   function requireRelayAuth(req, res, urlObj) {
-    const expected = (env.RELAY_TOKEN || '').trim();
+    const expected = resolveRelayToken(env);
     if (!expected) {
       sendJson(res, 503, { ok: false, error: 'RELAY_TOKEN not configured' }, { 'Cache-Control': 'no-store' });
       return false;
@@ -350,6 +357,7 @@ module.exports = {
   parseEnvCookies,
   decodeJwtMeta,
   timingSafeMatch,
+  resolveRelayToken,
   extractRequestToken,
   defaultFetchUserInfo,
   defaultPostWebhook,

@@ -5,7 +5,7 @@ const cors = require('cors');
 const fs = require('node:fs');
 const routes = require('./src/routes');
 const { CONFIG } = require('./src/config');
-const { parseEnvCookies } = require('./src/showbox-cookies');
+const { parseEnvCookies, resolveRelayToken } = require('./src/showbox-cookies');
 
 // ---------- Process-level crash guards ----------
 // Any unhandled stream/request error would otherwise crash the whole process
@@ -34,7 +34,9 @@ app.use((err, req, res, next) => {
 if (require.main === module) {
   app.listen(CONFIG.port, () => {
     const cookieCount = parseEnvCookies(process.env).length;
-    const relayTokenState = (process.env.RELAY_TOKEN || '').trim() ? 'set' : 'NOT SET';
+    const relayTokenState = (process.env.RELAY_TOKEN || '').trim()
+      ? 'set'
+      : (resolveRelayToken(process.env) ? 'set via ACCESS_KEY' : 'NOT SET');
     console.log(`\n🚀 Stream Nuvio Fusion is running on port ${CONFIG.port}`);
     if (CONFIG.accessKey) {
       console.log(`   Auth:                  ACCESS_KEY enabled (use /<ACCESS_KEY>/... or ?key=...)`);

@@ -8,7 +8,7 @@ const cinemeta = require('./cinemeta');
 const { cached, getJson, getCache, setCache } = require('./utils');
 const { buildManifest, enabledProviders } = require('./manifest');
 const { createShowboxRelayHandler } = require('./showbox-relay');
-const { createCookieManager, parseEnvCookies } = require('./showbox-cookies');
+const { createCookieManager, parseEnvCookies, resolveRelayToken } = require('./showbox-cookies');
 const { createAccessKeyMiddleware } = require('./auth');
 
 const showboxRelay = createShowboxRelayHandler(CONFIG.showboxRelay);
@@ -131,7 +131,7 @@ router.get('/health', (req, res) => {
     xem20Relay: Boolean(PROVIDERS.xem20 && PROVIDERS.xem20.relayUrl),
     showboxCookies: {
       configured: parseEnvCookies(process.env).length,
-      relayTokenSet: Boolean((process.env.RELAY_TOKEN || '').trim())
+      relayTokenSet: Boolean(resolveRelayToken(process.env))
     },
     endpoints: {
       manifest: '/manifest.json',
@@ -201,9 +201,9 @@ router.get('/', (req, res) => {
      <h3>ShowBox Share-Bridge Relay (Cloudflare bypass)</h3>
      <p><code>${base}/index/share_link</code></p>
      <p>Origin: <code>https://${CONFIG.showboxRelay.originIp}/index/share_link</code> (Host: <code>${CONFIG.showboxRelay.originHost}</code>)</p>
-     <h3>ShowBox Central Cookie Manager (RELAY_TOKEN auth)</h3>
+     <h3>ShowBox Central Cookie Manager (RELAY_TOKEN / ACCESS_KEY auth)</h3>
      <p>Pool: <code>${origin}/cookies</code> · Health: <code>${origin}/health/cookies</code></p>
-     <p>Configured cookie slots: <b>${parseEnvCookies(process.env).length}</b> · <code>RELAY_TOKEN</code>: <b>${(process.env.RELAY_TOKEN || '').trim() ? 'set' : 'NOT SET'}</b></p>
+     <p>Configured cookie slots: <b>${parseEnvCookies(process.env).length}</b> · Token: <b>${(process.env.RELAY_TOKEN || '').trim() ? 'set (RELAY_TOKEN)' : (CONFIG.accessKey ? 'set via ACCESS_KEY' : 'NOT SET')}</b></p>
      <h3>Health Check</h3>
      <p><code>${origin}/health</code></p>
      <h3>VietStream Providers</h3><ul>${rows}</ul>

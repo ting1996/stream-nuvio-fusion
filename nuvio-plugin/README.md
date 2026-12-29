@@ -49,7 +49,7 @@ Open **Settings → Plugins → Stream Nuvio Fusion → ShowBox / FebBox (4K int
   https://<your-service>.onrender.com/index/share_link
   ```
   (If `ACCESS_KEY` is configured on Render, use `https://<your-service>.onrender.com/<ACCESS_KEY>/index/share_link` or append `?key=<ACCESS_KEY>`. Origin-only `https://<your-service>.onrender.com` also works when `ACCESS_KEY` is not set — the plugin appends `/index/share_link` automatically.)
-- **Relay Auth Token** *(optional)*: set to your Render `RELAY_TOKEN` to fetch centrally managed cookies from `https://<your-service>.onrender.com/cookies` (cached 5 min on-device; merges with and falls back to local slots).
+- **Relay Auth Token** *(optional)*: set to your Render `ACCESS_KEY` (or separate `RELAY_TOKEN` if configured) to fetch centrally managed cookies from `https://<your-service>.onrender.com/cookies` (cached 5 min on-device; merges with and falls back to local slots).
 - **TMDB API Key** *(optional)*: only needed if Nuvio does not inject `TMDB_API_KEY`.
 - **Debug Mode**: shows a diagnostic stream item when 0 streams are found.
 

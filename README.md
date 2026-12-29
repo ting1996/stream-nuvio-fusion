@@ -30,8 +30,8 @@ Or in the Render Dashboard: **New → Blueprint → connect `ting1996/stream-nuv
 | `GET /nuvio-plugin/manifest.json` | Unified Nuvio plugin repository manifest (**VietStream** + **ShowBox / FebBox**) |
 | `GET /nuvio-plugin/providers/*.js` | Hosted QuickJS scraper files (`vietstream.js`, `showbox.js`) |
 | `GET /index/share_link?id=<id>&type=<type>` | ShowBox share-bridge relay (direct-to-origin Cloudflare bypass) |
-| `GET /cookies` | ShowBox central FebBox cookie pool (`RELAY_TOKEN` auth; fail-closed `503` if unset) |
-| `GET /health/cookies` | ShowBox cookie JWT expiry & live FebCloud check (`RELAY_TOKEN` auth; `?refresh=1`, `?strict=1`, `?notify=1`) |
+| `GET /cookies` | ShowBox central FebBox cookie pool (`RELAY_TOKEN` or `ACCESS_KEY` fallback; fail-closed `503` if neither is set) |
+| `GET /health/cookies` | ShowBox cookie JWT expiry & live FebCloud check (`RELAY_TOKEN` or `ACCESS_KEY` fallback; `?refresh=1`, `?strict=1`, `?notify=1`) |
 
 ## Nuvio Setup
 
@@ -90,13 +90,13 @@ When `ACCESS_KEY` is unset or empty, the service remains publicly accessible.
 Instead of updating FebBox `ui` cookies separately on every TV/phone, store them once in Render:
 
 1. In **Render Dashboard → Environment**, configure:
-   - `RELAY_TOKEN` — long random secret (required; `/cookies` and `/health/cookies` return `503` if unset).
+   - `ACCESS_KEY` — protects the whole service, **including** `/cookies` and `/health/cookies` automatically. *(Optionally set a separate `RELAY_TOKEN` if you share your VietStream URL with others and want cookie access restricted to a different secret; if neither is set, `/cookies` and `/health/cookies` return `503`.)*
    - `FEBBOX_COOKIES` — one or more `ui` cookies separated by commas or newlines (also accepts `FEBBOX_COOKIE`, `FEBBOX_COOKIE_2`..`_4`).
    - `ALERT_WARN_DAYS` *(optional, default `30`)* — days before JWT expiration to flag `expiringSoon`.
    - `ALERT_WEBHOOK_URL` *(optional)* — Discord/Slack/generic webhook URL for `?notify=1` alerts.
 2. In Nuvio → **ShowBox / FebBox → ⚙️ Settings**, set:
-   - **Share Bridge Relay URL**: `https://<your-service>.onrender.com/index/share_link` (or `/<ACCESS_KEY>/index/share_link` if `ACCESS_KEY` is set)
-   - **Relay Auth Token**: the same `RELAY_TOKEN` value (cached 5 min on-device; merges with and falls back to local cookie slots #1–#4).
+   - **Share Bridge Relay URL**: `https://<your-service>.onrender.com/<ACCESS_KEY>/index/share_link`
+   - **Relay Auth Token**: your `ACCESS_KEY` (or separate `RELAY_TOKEN` if set; cached 5 min on-device, merges with and falls back to local cookie slots #1–#4).
 3. Monitor cookie validity (never returns raw cookie strings or tokens):
    ```bash
    curl -H "Authorization: Bearer YOUR_RELAY_TOKEN" \
@@ -124,7 +124,7 @@ Instead of updating FebBox `ui` cookies separately on every TV/phone, store them
 | `OPHIM_API_URL` | `https://www.ophim.live` | OPhim API |
 | `VNSTREAM_API_URL` | *(cobephim API)* | VnStream API |
 | `VNSTREAM_SITE_URL` | `https://cobephim.help` | VnStream site URL |
-| `RELAY_TOKEN` | — | Secret token protecting `/cookies` and `/health/cookies` (fail-closed `503` if unset) |
+| `RELAY_TOKEN` | `ACCESS_KEY` | Optional separate secret protecting `/cookies` and `/health/cookies` (falls back to `ACCESS_KEY`; fail-closed `503` if neither is set) |
 | `FEBBOX_COOKIES` | — | Comma/newline-separated FebBox `ui` cookies for central rotation (also reads `FEBBOX_COOKIE`, `_2`..`_4`) |
 | `ALERT_WARN_DAYS` | `30` | Days before JWT expiry to flag `expiringSoon` in `/health/cookies` |
 | `ALERT_WEBHOOK_URL` | — | Optional Discord/Slack/generic webhook URL for `/health/cookies?notify=1` alerts |

@@ -173,3 +173,40 @@ test('/health/cookies checks live status, caches, filters /cookies, supports str
     await srv.close();
   }
 });
+
+test('/cookies and /health/cookies fall back to ACCESS_KEY when RELAY_TOKEN is unset, and RELAY_TOKEN overrides it', async () => {
+  const nowSec = 1_800_000_000;
+  const goodJwt = makeJwt({ exp: nowSec + 200 * 86400, data: { uid: 1001 } });
+
+  // 1) Only ACCESS_KEY set -> accepted via Bearer, X-Relay-Token, X-API-Key, ?token=, ?key=
+  const srv1 = await startTestServer({
+    env: { ACCESS_KEY: 'shared-access-key', FEBBOX_COOKIES: goodJwt },
+    nowFn: () => nowSec * 1000,
+    fetchUserInfo: async () => ({ httpStatus: 200, json: { code: 1 }, error: null })
+  });
+  try {
+    assert.equal((await fetch(srv1.baseUrl + '/cookies')).status, 401);
+    assert.equal((await fetch(srv1.baseUrl + '/cookies', { headers: { Authorization: 'Bearer wrong' } })).status, 401);
+    assert.equal((await fetch(srv1.baseUrl + '/cookies', { headers: { Authorization: 'Bearer shared-access-key' } })).status, 200);
+    assert.equal((await fetch(srv1.baseUrl + '/cookies', { headers: { 'X-Relay-Token': 'shared-access-key' } })).status, 200);
+    assert.equal((await fetch(srv1.baseUrl + '/cookies', { headers: { 'X-API-Key': 'shared-access-key' } })).status, 200);
+    assert.equal((await fetch(srv1.baseUrl + '/cookies?token=shared-access-key')).status, 200);
+    assert.equal((await fetch(srv1.baseUrl + '/cookies?key=shared-access-key')).status, 200);
+    assert.equal((await fetch(srv1.baseUrl + '/health/cookies', { headers: { Authorization: 'Bearer shared-access-key' } })).status, 200);
+  } finally {
+    await srv1.close();
+  }
+
+  // 2) Both set -> RELAY_TOKEN takes precedence over ACCESS_KEY
+  const srv2 = await startTestServer({
+    env: { ACCESS_KEY: 'shared-access-key', RELAY_TOKEN: 'separate-relay-token', FEBBOX_COOKIES: goodJwt },
+    nowFn: () => nowSec * 1000,
+    fetchUserInfo: async () => ({ httpStatus: 200, json: { code: 1 }, error: null })
+  });
+  try {
+    assert.equal((await fetch(srv2.baseUrl + '/cookies', { headers: { Authorization: 'Bearer shared-access-key' } })).status, 401);
+    assert.equal((await fetch(srv2.baseUrl + '/cookies', { headers: { Authorization: 'Bearer separate-relay-token' } })).status, 200);
+  } finally {
+    await srv2.close();
+  }
+});

@@ -26,6 +26,7 @@ const {
   checkCookieHealth,
   buildAlertPayload,
   normalizeRawCookie,
+  resolveRelayToken,
   createCookieManager
 } = require('../src/showbox-cookies');
 const { createAccessKeyMiddleware } = require('../src/auth');
@@ -96,9 +97,12 @@ if (require.main === module) {
   const server = createRelayServer();
   server.listen(port, () => {
     const cookieCount = parseEnvCookies(process.env).length;
+    const relayTokenState = (process.env.RELAY_TOKEN || '').trim()
+      ? 'set'
+      : (resolveRelayToken(process.env) ? 'set via ACCESS_KEY' : 'NOT SET');
     console.log('showbox share-bridge relay listening on :' + port);
     console.log('origin: https://' + DEFAULT_ORIGIN_IP + ORIGIN_PATH + ' (Host: ' + DEFAULT_ORIGIN_HOST + ', TLS verify off)');
-    console.log('central cookies configured: ' + cookieCount + ' | RELAY_TOKEN: ' + (process.env.RELAY_TOKEN ? 'set' : 'NOT SET'));
+    console.log('central cookies configured: ' + cookieCount + ' | RELAY_TOKEN: ' + relayTokenState);
   });
 }
 

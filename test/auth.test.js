@@ -213,6 +213,61 @@ test('server.js enforces ACCESS_KEY from environment and keeps unauthenticated /
     });
     assert.equal(prefixedCookiesRes.status, 200);
     assert.deepEqual((await prefixedCookiesRes.json()).cookies, [DUMMY_COOKIE]);
+
+    // When both are set, RELAY_TOKEN takes precedence over ACCESS_KEY
+    assert.equal((await fetch(`${base}/cookies`, {
+      headers: { Authorization: `Bearer ${KEY}` }
+    })).status, 401);
+  } finally {
+    child.kill('SIGTERM');
+    await new Promise((resolve) => child.once('exit', resolve));
+  }
+});
+
+test('server.js lets /cookies fall back to ACCESS_KEY when RELAY_TOKEN is unset', async () => {
+  const serverPath = path.resolve(__dirname, '../server.js');
+  const KEY = 'single-key-456';
+  const futureExp = Math.floor(Date.now() / 1000) + 90 * 86400;
+  const dummyHeader = Buffer.from(JSON.stringify({ typ: 'JWT', alg: 'HS256' })).toString('base64url');
+  const dummyPayload = Buffer.from(JSON.stringify({ exp: futureExp, data: { uid: 42 } })).toString('base64url');
+  const DUMMY_COOKIE = `${dummyHeader}.${dummyPayload}.sig`;
+
+  const probe = http.createServer();
+  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  const { port } = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+
+  const env = { ...process.env, PORT: String(port), ACCESS_KEY: KEY, FEBBOX_COOKIES: DUMMY_COOKIE };
+  delete env.RELAY_TOKEN;
+  const child = spawn(process.execPath, [serverPath], {
+    env,
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+
+  try {
+    await new Promise((resolve, reject) => {
+      let stdout = '';
+      const timer = setTimeout(() => reject(new Error('server did not start in time: ' + stdout)), 5000);
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk.toString('utf8');
+        if (stdout.includes('Stream Nuvio Fusion is running')) {
+          assert.ok(!stdout.includes(KEY), 'startup logs must not print ACCESS_KEY');
+          assert.ok(!stdout.includes(DUMMY_COOKIE), 'startup logs must not print cookie');
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      child.on('exit', (code) => {
+        clearTimeout(timer);
+        reject(new Error(`server exited early with code ${code}: ${stdout}`));
+      });
+    });
+
+    const base = `http://127.0.0.1:${port}`;
+    assert.equal((await fetch(`${base}/cookies`)).status, 401);
+    const res = await fetch(`${base}/cookies`, { headers: { Authorization: `Bearer ${KEY}` } });
+    assert.equal(res.status, 200);
+    assert.deepEqual((await res.json()).cookies, [DUMMY_COOKIE]);
   } finally {
     child.kill('SIGTERM');
     await new Promise((resolve) => child.once('exit', resolve));
