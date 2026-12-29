@@ -67,3 +67,18 @@ test('Xem20 relayUrl defaults to PHIM4K_WORKER_URL/xem20 and respects XEM20_RELA
     ''
   );
 });
+
+test('CONFIG.accessKey defaults to empty string and trims ACCESS_KEY', () => {
+  const readKey = (val) => {
+    const env = { ...process.env };
+    delete env.ACCESS_KEY;
+    if (val !== undefined) env.ACCESS_KEY = val;
+    const script = `const {CONFIG}=require(${JSON.stringify(configPath)}); process.stdout.write(JSON.stringify(CONFIG.accessKey))`;
+    const result = spawnSync(process.execPath, ['-e', script], { env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  assert.equal(readKey(undefined), '');
+  assert.equal(readKey('   '), '');
+  assert.equal(readKey('  my-secret-key  '), 'my-secret-key');
+});

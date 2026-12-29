@@ -66,11 +66,27 @@ In **Nuvio → Settings → Plugins → Stream Nuvio Fusion → ShowBox / FebBox
 
 See [`nuvio-plugin/README.md`](nuvio-plugin/README.md) for full plugin details.
 
+## Access Key Protection (Optional)
+
+Set `ACCESS_KEY` on Render (for example, generated via `openssl rand -hex 16`) to protect every endpoint except the public `/health` check required by Render and Docker.
+
+Clients can authenticate in any of these ways:
+
+- **URL path prefix (recommended for Nuvio/Stremio):**
+  - Addon manifest: `https://<your-service>.onrender.com/<ACCESS_KEY>/manifest.json`
+  - Unified Nuvio plugin manifest: `https://<your-service>.onrender.com/<ACCESS_KEY>/nuvio-plugin/manifest.json`
+  - ShowBox Share Bridge Relay URL: `https://<your-service>.onrender.com/<ACCESS_KEY>/index/share_link`
+- **Query parameter:** `?key=<ACCESS_KEY>` or `?api_key=<ACCESS_KEY>`
+- **HTTP header:** `X-API-Key: <ACCESS_KEY>` or `Authorization: Bearer <ACCESS_KEY>`
+
+When `ACCESS_KEY` is unset or empty, the service remains publicly accessible.
+
 ## Environment Variables
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `7001` | HTTP listen port (injected automatically by Render) |
+| `ACCESS_KEY` | — | Optional secret key protecting all endpoints except `/health` (`/<key>/...`, `?key=`, `X-API-Key`, or `Bearer`) |
 | `PROVIDERS` | *(all)* | Comma-separated VietStream providers (e.g. `kkphim,nguonc,phim4k`) |
 | `KKPHIM_API_URL` | `https://phimapi.com` | KKphim API |
 | `NGUONC_API_URL` | `https://phim.nguonc.com/api` | NguonC API |

@@ -8,6 +8,7 @@ const cinemeta = require('./cinemeta');
 const { cached, getJson, getCache, setCache } = require('./utils');
 const { buildManifest, enabledProviders } = require('./manifest');
 const { createShowboxRelayHandler } = require('./showbox-relay');
+const { createAccessKeyMiddleware } = require('./auth');
 
 const showboxRelay = createShowboxRelayHandler(CONFIG.showboxRelay);
 
@@ -32,6 +33,7 @@ for (const cfg of enabledProviders()) {
 }
 
 const router = express.Router();
+router.use(createAccessKeyMiddleware(CONFIG.accessKey));
 
 // ---------- Helpers ----------
 
@@ -66,10 +68,14 @@ function parseExtra(str) {
   return extra;
 }
 
-function getBaseUrl(req) {
+function getOriginUrl(req) {
   const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
   const host = req.headers['x-forwarded-host'] || req.get('host') || `localhost:${CONFIG.port}`;
   return `${proto}://${host}`;
+}
+
+function getBaseUrl(req) {
+  return `${getOriginUrl(req)}${req.authPrefix || ''}`;
 }
 
 function dedupe(streams) {
@@ -104,9 +110,19 @@ router.get('/logo.svg', (req, res) => {
 router.get('/index/share_link', showboxRelay);
 
 router.get('/health', (req, res) => {
+  const authRequired = Boolean(CONFIG.accessKey);
+  if (authRequired && !req.authenticated) {
+    res.json({
+      ok: true,
+      service: 'stream-nuvio-fusion',
+      authRequired: true
+    });
+    return;
+  }
   res.json({
     ok: true,
     service: 'stream-nuvio-fusion',
+    authRequired,
     providers: Object.keys(providers),
     endpoints: {
       manifest: '/manifest.json',
@@ -145,6 +161,7 @@ router.get('/', (req, res) => {
     return;
   }
   const base = getBaseUrl(req);
+  const origin = getOriginUrl(req);
   const rows = Object.values(providers)
     .map((p) => `<li><b>${p.name}</b> <code>${p.cfg.apiUrl}</code></li>`)
     .join('');
@@ -162,7 +179,7 @@ router.get('/', (req, res) => {
      <p><code>${base}/index/share_link</code></p>
      <p>Origin: <code>https://${CONFIG.showboxRelay.originIp}/index/share_link</code> (Host: <code>${CONFIG.showboxRelay.originHost}</code>)</p>
      <h3>Health Check</h3>
-     <p><code>${base}/health</code></p>
+     <p><code>${origin}/health</code></p>
      <h3>VietStream Providers</h3><ul>${rows}</ul>
      <p>Nguồn khác (đã tắt hoặc chết sẽ tự bỏ qua, không ảnh hưởng addon).</p>
      </body></html>`

@@ -33,11 +33,20 @@ app.use((err, req, res, next) => {
 if (require.main === module) {
   app.listen(CONFIG.port, () => {
     console.log(`\n🚀 Stream Nuvio Fusion is running on port ${CONFIG.port}`);
-    console.log(`   Addon manifest:        http://localhost:${CONFIG.port}/manifest.json`);
-    console.log(`   Nuvio plugin manifest: http://localhost:${CONFIG.port}/nuvio-plugin/manifest.json`);
-    console.log(`   ShowBox relay:         http://localhost:${CONFIG.port}/index/share_link`);
-    console.log(`   Health check:          http://localhost:${CONFIG.port}/health`);
-    console.log(`   Home:                  http://localhost:${CONFIG.port}/\n`);
+    if (CONFIG.accessKey) {
+      console.log(`   Auth:                  ACCESS_KEY enabled (use /<ACCESS_KEY>/... or ?key=...)`);
+      console.log(`   Addon manifest:        http://localhost:${CONFIG.port}/<ACCESS_KEY>/manifest.json`);
+      console.log(`   Nuvio plugin manifest: http://localhost:${CONFIG.port}/<ACCESS_KEY>/nuvio-plugin/manifest.json`);
+      console.log(`   ShowBox relay:         http://localhost:${CONFIG.port}/<ACCESS_KEY>/index/share_link`);
+      console.log(`   Health check (public): http://localhost:${CONFIG.port}/health`);
+      console.log(`   Home:                  http://localhost:${CONFIG.port}/<ACCESS_KEY>/\n`);
+    } else {
+      console.log(`   Addon manifest:        http://localhost:${CONFIG.port}/manifest.json`);
+      console.log(`   Nuvio plugin manifest: http://localhost:${CONFIG.port}/nuvio-plugin/manifest.json`);
+      console.log(`   ShowBox relay:         http://localhost:${CONFIG.port}/index/share_link`);
+      console.log(`   Health check:          http://localhost:${CONFIG.port}/health`);
+      console.log(`   Home:                  http://localhost:${CONFIG.port}/\n`);
+    }
   });
 }
 

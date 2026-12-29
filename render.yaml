@@ -16,6 +16,11 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Optional access key protecting all endpoints except /health.
+      # Generate with `openssl rand -hex 16` and set in Render Dashboard -> Environment.
+      # Leave empty to keep the service publicly accessible.
+      - key: ACCESS_KEY
+        sync: false
       # --- VietStream Addon (optional) ---
       # Cloudflare Worker to strip fake PNG headers on Phim4K segments (cloudflare-worker/phim4k-proxy.mjs).
       # - key: PHIM4K_WORKER_URL
