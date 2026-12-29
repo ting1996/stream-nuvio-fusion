@@ -28,6 +28,10 @@ services:
       #   sync: false
       # - key: XEM20_PASSWORD
       #   sync: false
+      # Optional: static Bearer token — bypasses /login (avoids the 10-logins/hour rate limit).
+      # If it expires, replace it with a fresh token in Render Dashboard -> Environment.
+      # - key: XEM20_BEARER_TOKEN
+      #   sync: false
       # If PHIM4K_WORKER_URL is set, Xem20 defaults to <PHIM4K_WORKER_URL>/xem20 (set "none" to disable).
       # - key: XEM20_RELAY_URL
       #   value: https://vietstream-phim4k-proxy.<subdomain>.workers.dev/xem20

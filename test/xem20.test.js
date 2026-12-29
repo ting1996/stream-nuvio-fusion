@@ -316,3 +316,18 @@ test('rawFetch signs API requests with a valid X-Xem14 signature', async () => {
   const expected = crypto.createHmac('sha256', KNOWN_SIGN_KEY).update(message, 'utf8').digest('hex');
   assert.equal(h['X-Xem14-Sig'], expected);
 });
+
+test('ensureLoggedIn returns static bearerToken without calling /login', async () => {
+  let fetchCalled = false;
+  const fetchMock = async () => {
+    fetchCalled = true;
+    throw new Error('fetch should not be called when bearerToken is set');
+  };
+  const p = new Xem20Provider(
+    makeCfg({ login: '', password: '', bearerToken: 'static-bearer-token-123' }),
+    { fetch: fetchMock }
+  );
+  assert.equal(await p.ensureLoggedIn(), 'static-bearer-token-123');
+  assert.equal(await p.ensureLoggedIn(true), 'static-bearer-token-123');
+  assert.equal(fetchCalled, false);
+});

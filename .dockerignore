@@ -5,3 +5,6 @@ node_modules
 test
 nuvio-plugin/test
 cloudflare-worker
+scripts
+apk
+__pycache__

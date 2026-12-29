@@ -77,7 +77,8 @@ See [`nuvio-plugin/README.md`](nuvio-plugin/README.md) for full plugin details.
 | `PHIM4K_API_URL` | `https://vsmov.com/api` | Phim4K / VSMOV API |
 | `PHIM4K_WORKER_URL` | — | Optional Cloudflare Worker (`cloudflare-worker/phim4k-proxy.mjs`) to strip fake PNG headers on Phim4K segments |
 | `XEM20_SITE_URL` | `https://xem20.net` | Xem20 API base URL |
-| `XEM20_LOGIN` / `XEM20_PASSWORD` | — | Optional Xem20 credentials (set as secrets on Render; provider hides itself if absent) |
+| `XEM20_LOGIN` / `XEM20_PASSWORD` | — | Optional Xem20 credentials for auto-login (set as secrets on Render). Needs **both** *or* `XEM20_BEARER_TOKEN`; otherwise the provider hides itself |
+| `XEM20_BEARER_TOKEN` | — | Optional static Xem20 Bearer token. If set, used directly without calling `/login` (avoids the 10-logins/hour rate limit). Replace when expired |
 | `XEM20_RELAY_URL` / `XEM20_RELAY_TOKEN` | `<PHIM4K_WORKER_URL>/xem20` / — | Optional Xem20 relay if datacenter IP hits HTTP 520 (`none` to disable) |
 | `OPHIM_API_URL` | `https://www.ophim.live` | OPhim API |
 | `VNSTREAM_API_URL` | *(cobephim API)* | VnStream API |
