@@ -1,0 +1,24 @@
+{
+  "name": "stream-nuvio-fusion",
+  "version": "1.0.0",
+  "description": "Merged Render deploy service combining VietStream Nuvio/Stremio addon, unified Nuvio plugins (VietStream + ShowBox/FebBox), and ShowBox share-bridge relay",
+  "main": "server.js",
+  "private": true,
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "start:relay": "node relay/server.cjs",
+    "dev": "node --watch server.js",
+    "test": "node --test test/*.test.js nuvio-plugin/test/*.test.js"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "fetch-cookie": "^3.1.0",
+    "tough-cookie": "^5.1.2"
+  }
+}

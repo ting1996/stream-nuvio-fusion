@@ -1,0 +1,63 @@
+# Stream Nuvio Fusion — Nuvio Plugins
+
+Unified **Nuvio** plugin repository (QuickJS runtime) combining both scrapers from
+[`ting1996/stream-nuvio-fusion`](https://github.com/ting1996/stream-nuvio-fusion):
+
+| Scraper ID | Name | Language | Provider File |
+|---|---|---|---|
+| `vietstream` | **VietStream** (KKphim · NguonC · Phim4K · VnStream · OPhim · Xem20) | `vi` | [`providers/vietstream.js`](providers/vietstream.js) |
+| `showbox` | **ShowBox / FebBox** (4K international) | `en` | [`providers/showbox.js`](providers/showbox.js) |
+
+## Manifest Install URL
+
+**Recommended — hosted directly on your Render deployment (avoids `raw.githubusercontent.com` throttling/blocks):**
+
+```
+https://<your-service>.onrender.com/nuvio-plugin/manifest.json
+```
+
+**Fallback — GitHub raw:**
+
+```
+https://raw.githubusercontent.com/ting1996/stream-nuvio-fusion/main/nuvio-plugin/manifest.json
+```
+
+## Installation in Nuvio
+
+> **Important:** You must use the **full** build from
+> [NuvioMobile GitHub Releases](https://github.com/NuvioMedia/NuvioMobile/releases)
+> (or NuvioTV). The **Google Play** build (`playstore` flavor) disables plugins entirely.
+
+1. Open **Nuvio → Settings → Plugins → + / Add repository** and paste the manifest URL above.
+2. Enable **VietStream** and/or **ShowBox / FebBox (4K international)**.
+
+## ShowBox / FebBox Settings
+
+Open **Settings → Plugins → Stream Nuvio Fusion → ShowBox / FebBox (4K international) → ⚙️ Settings**:
+
+- **FebBox / FebCloud Cookie (`ui`)**: paste your `ui` cookie value from `https://www.febcloud.com` (or `https://www.febbox.com`). Raw value or `ui=...` prefix are both accepted.
+- **Share Bridge Relay URL** *(optional, recommended)*: point this at your deployed Render service:
+  ```
+  https://<your-service>.onrender.com/index/share_link
+  ```
+  (Origin-only `https://<your-service>.onrender.com` also works — the plugin appends `/index/share_link` automatically.)
+- **TMDB API Key** *(optional)*: only needed if Nuvio does not inject `TMDB_API_KEY`.
+- **Debug Mode**: shows a diagnostic stream item when 0 streams are found.
+
+## VietStream Settings
+
+- **Disable individual sources**: pass `{ "disable": ["ophim", "vnstream"] }` in plugin settings.
+- **Xem20 account**: configure `{ "xem20User": "email@example.com", "xem20Pass": "password" }` (not hard-coded). Without credentials, Xem20 is skipped cleanly. See [`../XEM20-API-NOTES.md`](../XEM20-API-NOTES.md) for API details.
+
+## Offline Tests (Node.js ≥ 18)
+
+```bash
+node --test nuvio-plugin/test/*.test.js
+```
+
+Live probes (require network):
+
+```bash
+node nuvio-plugin/test/test.js
+node nuvio-plugin/test/showbox-live.cjs inception
+```

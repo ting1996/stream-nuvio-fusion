@@ -1,0 +1,42 @@
+# Render Blueprint — unified service merging:
+#   - ting1996/vietstream-nuvio-addon  (VietStream Stremio/Nuvio addon + hosted Nuvio plugin)
+#   - ting1996/stream-nuvio-plugin     (ShowBox share-bridge relay + ShowBox/FebBox Nuvio plugin)
+#
+# Deploy: Render Dashboard -> New -> Blueprint -> connect ting1996/stream-nuvio-fusion.
+services:
+  - type: web
+    name: stream-nuvio-fusion
+    runtime: node
+    plan: free
+    region: singapore   # closest to Vietnam; change if desired: oregon | frankfurt | ohio | virginia
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # --- VietStream Addon (optional) ---
+      # Cloudflare Worker to strip fake PNG headers on Phim4K segments (cloudflare-worker/phim4k-proxy.mjs).
+      # - key: PHIM4K_WORKER_URL
+      #   value: https://vietstream-phim4k-proxy.<subdomain>.workers.dev
+      # Enable a specific subset of VietStream providers (Xem20 also needs credentials below).
+      # - key: PROVIDERS
+      #   value: kkphim,xem20,nguonc,phim4k,vnstream,ophim
+      # Xem20 credentials — set as secrets in Render Dashboard -> Environment. Never commit real values.
+      # - key: XEM20_LOGIN
+      #   sync: false
+      # - key: XEM20_PASSWORD
+      #   sync: false
+      # If PHIM4K_WORKER_URL is set, Xem20 defaults to <PHIM4K_WORKER_URL>/xem20 (set "none" to disable).
+      # - key: XEM20_RELAY_URL
+      #   value: https://vietstream-phim4k-proxy.<subdomain>.workers.dev/xem20
+      # - key: XEM20_RELAY_TOKEN
+      #   sync: false
+      # --- ShowBox Share-Bridge Relay (optional overrides) ---
+      # - key: SHOWBOX_ORIGIN_IP
+      #   value: 40.160.33.57
+      # - key: SHOWBOX_ORIGIN_HOST
+      #   value: www.showbox.media
+      # - key: SHOWBOX_RELAY_TIMEOUT
+      #   value: "15000"

@@ -1,0 +1,121 @@
+# Stream Nuvio Fusion
+
+Unified Render deploy service merging:
+
+1. **[`ting1996/vietstream-nuvio-addon`](https://github.com/ting1996/vietstream-nuvio-addon)** — VietStream Stremio/Nuvio addon (KKphim, OPhim, NguonC, Phim4K, VnStream, optional Xem20) + hosted VietStream Nuvio plugin.
+2. **[`ting1996/stream-nuvio-plugin`](https://github.com/ting1996/stream-nuvio-plugin)** — ShowBox share-bridge Cloudflare-bypass relay (`/index/share_link`) + ShowBox / FebBox 4K Nuvio plugin.
+
+Running both in a single Node.js web service eliminates maintaining two separate Render services (and avoids duplicate free-tier spin-ups / cold starts).
+
+## Deploy to Render
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/ting1996/stream-nuvio-fusion)
+
+Or in the Render Dashboard: **New → Blueprint → connect `ting1996/stream-nuvio-fusion`**.
+
+[`render.yaml`](render.yaml) configures a single `node` web service (`stream-nuvio-fusion`) in `singapore` with health check `/health`.
+
+> On Render's free plan, the service spins down after ~15 minutes of inactivity; the first request after idle takes ~30–60s to wake up.
+
+## Endpoints
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /` | Unified status & URLs landing page (also forwards `/?id=...&type=...` to the ShowBox relay) |
+| `GET /health` | Health check JSON (`{ ok: true, service, providers, endpoints }`) |
+| `GET /manifest.json` | VietStream Stremio/Nuvio addon manifest |
+| `GET /stream/:type/:id.json` | Streams by IMDb ID (`tt...`) or provider slug (`kk_`, `nc_`, `p4k_`, `op_`, `vn_`, `x20_`) |
+| `GET /catalog/:type/:id.json` | Catalog browsing (supports `genre`, `search`, `skip`) |
+| `GET /meta/:type/:id.json` | Metadata and episode lists |
+| `GET /nuvio-plugin/manifest.json` | Unified Nuvio plugin repository manifest (**VietStream** + **ShowBox / FebBox**) |
+| `GET /nuvio-plugin/providers/*.js` | Hosted QuickJS scraper files (`vietstream.js`, `showbox.js`) |
+| `GET /index/share_link?id=<id>&type=<type>` | ShowBox share-bridge relay (direct-to-origin Cloudflare bypass) |
+
+## Nuvio Setup
+
+### 1. VietStream Addon (Stremio protocol)
+
+Open **Nuvio → Settings → Addons → Add Addon** (or Stremio *Add addon*) and paste:
+
+```
+https://<your-service>.onrender.com/manifest.json
+```
+
+### 2. Unified Nuvio Plugins (VietStream + ShowBox / FebBox)
+
+> Requires the **full** build from [NuvioMobile Releases](https://github.com/NuvioMedia/NuvioMobile/releases) (or NuvioTV). The Google Play build disables plugins.
+
+Open **Nuvio → Settings → Plugins → + / Add repository** and paste:
+
+```
+https://<your-service>.onrender.com/nuvio-plugin/manifest.json
+```
+
+(GitHub raw fallback: `https://raw.githubusercontent.com/ting1996/stream-nuvio-fusion/main/nuvio-plugin/manifest.json`.)
+
+### 3. Configure ShowBox / FebBox Relay & Cookie
+
+In **Nuvio → Settings → Plugins → Stream Nuvio Fusion → ShowBox / FebBox (4K international) → ⚙️ Settings**:
+
+- **FebBox / FebCloud Cookie (`ui`)**: paste your `ui` cookie from `https://www.febcloud.com` / `https://www.febbox.com`.
+- **Share Bridge Relay URL**:
+  ```
+  https://<your-service>.onrender.com/index/share_link
+  ```
+  (Setting just `https://<your-service>.onrender.com` also works.)
+
+See [`nuvio-plugin/README.md`](nuvio-plugin/README.md) for full plugin details.
+
+## Environment Variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `7001` | HTTP listen port (injected automatically by Render) |
+| `PROVIDERS` | *(all)* | Comma-separated VietStream providers (e.g. `kkphim,nguonc,phim4k`) |
+| `KKPHIM_API_URL` | `https://phimapi.com` | KKphim API |
+| `NGUONC_API_URL` | `https://phim.nguonc.com/api` | NguonC API |
+| `PHIM4K_API_URL` | `https://vsmov.com/api` | Phim4K / VSMOV API |
+| `PHIM4K_WORKER_URL` | — | Optional Cloudflare Worker (`cloudflare-worker/phim4k-proxy.mjs`) to strip fake PNG headers on Phim4K segments |
+| `XEM20_SITE_URL` | `https://xem20.net` | Xem20 API base URL |
+| `XEM20_LOGIN` / `XEM20_PASSWORD` | — | Optional Xem20 credentials (set as secrets on Render; provider hides itself if absent) |
+| `XEM20_RELAY_URL` / `XEM20_RELAY_TOKEN` | `<PHIM4K_WORKER_URL>/xem20` / — | Optional Xem20 relay if datacenter IP hits HTTP 520 (`none` to disable) |
+| `OPHIM_API_URL` | `https://www.ophim.live` | OPhim API |
+| `VNSTREAM_API_URL` | *(cobephim API)* | VnStream API |
+| `VNSTREAM_SITE_URL` | `https://cobephim.help` | VnStream site URL |
+| `SHOWBOX_ORIGIN_IP` | `40.160.33.57` | ShowBox origin IP for Cloudflare bypass |
+| `SHOWBOX_ORIGIN_HOST` | `www.showbox.media` | `Host` header sent to ShowBox origin |
+| `SHOWBOX_RELAY_TIMEOUT` | `15000` | Upstream timeout for `/index/share_link` (ms) |
+| `CINEMETA_URL` | `https://v3-cinemeta.strem.io` | Cinemeta metadata lookup |
+| `TIMEOUT` / `TIMEOUT_STREAM` | `8000` / `9000` | Provider HTTP timeouts (ms) |
+| `DEBUG` | — | Set `1` for verbose catalog logs |
+
+See [`.env.example`](.env.example) for a template and [`XEM20-API-NOTES.md`](XEM20-API-NOTES.md) for Xem20 details.
+
+## Local Development & Testing
+
+Requires Node.js ≥ 18.
+
+```bash
+npm ci
+npm test          # runs both addon and Nuvio plugin offline test suites
+npm start         # starts unified server on http://localhost:7001
+```
+
+Optional standalone relay (if you ever want the ShowBox relay without Express):
+
+```bash
+npm run start:relay   # listens on :8788
+```
+
+## Docker
+
+```bash
+docker build -t stream-nuvio-fusion .
+docker run -d -p 7001:7001 --name stream-nuvio-fusion stream-nuvio-fusion
+```
+
+Also includes [`fly.toml`](fly.toml) and [`railway.json`](railway.json).
+
+## Optional: Cloudflare Worker for Phim4K
+
+`cloudflare-worker/phim4k-proxy.mjs` strips fake PNG headers from Phim4K MPEG-TS segments at the edge (and can also relay Xem20 at `/xem20`). Deploy via Wrangler (`cd cloudflare-worker && npx wrangler deploy`) or the Cloudflare Dashboard, then set `PHIM4K_WORKER_URL` on Render.
