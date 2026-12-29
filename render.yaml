@@ -42,7 +42,20 @@ services:
       #   value: https://vietstream-phim4k-proxy.<subdomain>.workers.dev/xem20
       # - key: XEM20_RELAY_TOKEN
       #   sync: false
-      # --- ShowBox Share-Bridge Relay (optional overrides) ---
+      # --- ShowBox Share-Bridge Relay & Central Cookie Manager ---
+      # Secret token required to call /cookies and /health/cookies (fail closed 503 if unset).
+      - key: RELAY_TOKEN
+        sync: false
+      # Comma/newline-separated FebCloud/FebBox ui cookie values (also reads FEBBOX_COOKIE, _2.._4).
+      - key: FEBBOX_COOKIES
+        sync: false
+      # Days before JWT exp to flag expiringSoon in /health/cookies (default: 30).
+      - key: ALERT_WARN_DAYS
+        value: "30"
+      # Optional Discord/Slack/generic webhook URL for /health/cookies?notify=1 alerts.
+      - key: ALERT_WEBHOOK_URL
+        sync: false
+      # Optional origin bypass overrides:
       # - key: SHOWBOX_ORIGIN_IP
       #   value: 40.160.33.57
       # - key: SHOWBOX_ORIGIN_HOST

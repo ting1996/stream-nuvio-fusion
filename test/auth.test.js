@@ -113,6 +113,13 @@ test('access-key middleware protects endpoints while allowing /health, OPTIONS, 
     // 6) CORS preflight OPTIONS bypasses auth
     const optRes = await fetch(`${base}/manifest.json`, { method: 'OPTIONS' });
     assert.notEqual(optRes.status, 401);
+
+    // 7) /cookies and /health/cookies pass ACCESS_KEY middleware to fail-closed RELAY_TOKEN auth
+    //    (RELAY_TOKEN is unset in this test process -> 503)
+    const cRes = await fetch(`${base}/cookies`);
+    assert.equal(cRes.status, 503);
+    const hcRes = await fetch(`${base}/health/cookies`);
+    assert.equal(hcRes.status, 503);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -121,6 +128,12 @@ test('access-key middleware protects endpoints while allowing /health, OPTIONS, 
 test('server.js enforces ACCESS_KEY from environment and keeps unauthenticated /health minimal', async () => {
   const serverPath = path.resolve(__dirname, '../server.js');
   const KEY = 'env-secret-123';
+  const RELAY_TOK = 'relay-token-xyz';
+  const futureExp = Math.floor(Date.now() / 1000) + 90 * 86400;
+  const dummyHeader = Buffer.from(JSON.stringify({ typ: 'JWT', alg: 'HS256' })).toString('base64url');
+  const dummyPayload = Buffer.from(JSON.stringify({ exp: futureExp, data: { uid: 99 } })).toString('base64url');
+  const DUMMY_COOKIE = `${dummyHeader}.${dummyPayload}.sig`;
+
   // Find an available ephemeral port first
   const probe = http.createServer();
   await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
@@ -128,7 +141,13 @@ test('server.js enforces ACCESS_KEY from environment and keeps unauthenticated /
   await new Promise((resolve) => probe.close(resolve));
 
   const child = spawn(process.execPath, [serverPath], {
-    env: { ...process.env, PORT: String(port), ACCESS_KEY: KEY },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      ACCESS_KEY: KEY,
+      RELAY_TOKEN: RELAY_TOK,
+      FEBBOX_COOKIES: DUMMY_COOKIE
+    },
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
@@ -150,6 +169,8 @@ test('server.js enforces ACCESS_KEY from environment and keeps unauthenticated /
     });
 
     assert.ok(!stdout.includes(KEY), 'startup logs must not print the literal ACCESS_KEY');
+    assert.ok(!stdout.includes(RELAY_TOK), 'startup logs must not print the literal RELAY_TOKEN');
+    assert.ok(!stdout.includes(DUMMY_COOKIE), 'startup logs must not print raw FEBBOX_COOKIES');
 
     const base = `http://127.0.0.1:${port}`;
     const healthRes = await fetch(`${base}/health`);
@@ -178,6 +199,20 @@ test('server.js enforces ACCESS_KEY from environment and keeps unauthenticated /
 
     assert.equal((await fetch(`${base}/manifest.json`)).status, 401);
     assert.equal((await fetch(`${base}/${KEY}/manifest.json`)).status, 200);
+
+    // /cookies works with RELAY_TOKEN both directly (origin + '/cookies') and under /<ACCESS_KEY>/cookies
+    assert.equal((await fetch(`${base}/cookies`)).status, 401);
+    const directCookiesRes = await fetch(`${base}/cookies`, {
+      headers: { Authorization: `Bearer ${RELAY_TOK}` }
+    });
+    assert.equal(directCookiesRes.status, 200);
+    assert.deepEqual((await directCookiesRes.json()).cookies, [DUMMY_COOKIE]);
+
+    const prefixedCookiesRes = await fetch(`${base}/${KEY}/cookies`, {
+      headers: { Authorization: `Bearer ${RELAY_TOK}` }
+    });
+    assert.equal(prefixedCookiesRes.status, 200);
+    assert.deepEqual((await prefixedCookiesRes.json()).cookies, [DUMMY_COOKIE]);
   } finally {
     child.kill('SIGTERM');
     await new Promise((resolve) => child.once('exit', resolve));

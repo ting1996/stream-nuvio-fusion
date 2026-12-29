@@ -418,12 +418,177 @@ async function showboxShowDetail(tid) {
 
 var FEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-function febCookie() {
+function normalizeRawCookie(raw) {
+  if (raw == null) return '';
+  var c = String(raw).trim();
+  if (!c) return '';
+  if (c.indexOf('ui=') === 0) c = c.slice(3).trim();
+  return c;
+}
+
+function isCookieExpired(cookie, nowSec) {
+  var raw = normalizeRawCookie(cookie);
+  if (!raw) return false;
+  var parts = raw.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    var b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    var bytes = b64DecodeBytes(b64);
+    var jsonStr = '';
+    for (var i = 0; i < bytes.length; i++) jsonStr += String.fromCharCode(bytes[i]);
+    var payload = JSON.parse(jsonStr);
+    if (!payload || typeof payload.exp !== 'number') return false;
+    var now = typeof nowSec === 'number' ? nowSec : Math.floor(Date.now() / 1000);
+    return payload.exp <= now;
+  } catch (e) {
+    return false;
+  }
+}
+
+function dedupeCookies(rawList, skipExpired) {
+  var list = [];
+  var seen = {};
+  var expiredCount = 0;
+  function addRaw(val) {
+    if (val == null) return;
+    if (Array.isArray(val)) {
+      for (var i = 0; i < val.length; i++) addRaw(val[i]);
+      return;
+    }
+    var parts = String(val).split(/[\r\n,;]+/);
+    for (var j = 0; j < parts.length; j++) {
+      var trimmed = parts[j].trim();
+      var key = normalizeRawCookie(trimmed);
+      if (!key || seen[key]) continue;
+      seen[key] = true;
+      if (skipExpired && isCookieExpired(trimmed)) {
+        expiredCount++;
+        continue;
+      }
+      list.push(trimmed);
+    }
+  }
+  addRaw(rawList);
+  return { list: list, expiredCount: expiredCount };
+}
+
+function febCookies(includeExpired) {
   try {
     var st = globalThis.SCRAPER_SETTINGS || {};
-    if (st.febboxCookie) return String(st.febboxCookie).trim();
+    var sources = [st.febboxCookie, st.febboxCookie2, st.febboxCookie3, st.febboxCookie4, st.febboxCookies];
+    return dedupeCookies(sources, !includeExpired).list;
+  } catch (e) { /* ignore */ }
+  return [];
+}
+
+function febCookie() {
+  var list = febCookies();
+  return list.length ? list[0] : '';
+}
+
+function relayToken() {
+  try {
+    var st = globalThis.SCRAPER_SETTINGS || {};
+    return st.relayToken ? String(st.relayToken).trim() : '';
   } catch (e) { /* ignore */ }
   return '';
+}
+
+function relayOrigin() {
+  var relay = configuredShareRelay();
+  if (!relay) return '';
+  var m = relay.match(/^(https?:\/\/[^\/]+)/i);
+  return m ? m[1] : '';
+}
+
+var REMOTE_COOKIE_CACHE_MS = 5 * 60 * 1000;
+
+function clearRemoteCookieCache() {
+  try { delete globalThis.__SHOWBOX_REMOTE_COOKIES; } catch (e) { /* ignore */ }
+}
+
+async function fetchRelayCookies() {
+  var origin = relayOrigin();
+  var token = relayToken();
+  if (!origin || !token) return [];
+  var cacheKey = origin + '|' + md5Hex(token).slice(0, 12);
+  var now = Date.now();
+  try {
+    var cached = globalThis.__SHOWBOX_REMOTE_COOKIES;
+    if (cached && cached.key === cacheKey && (now - cached.ts) < REMOTE_COOKIE_CACHE_MS) {
+      return cached.cookies;
+    }
+  } catch (e) { /* ignore */ }
+  var endpoint = origin + '/cookies';
+  try {
+    var res = await fetch(endpoint, {
+      method: 'GET',
+      headers: {
+        'Authorization': 'Bearer ' + token,
+        'Accept': 'application/json',
+        'User-Agent': FEB_UA
+      }
+    });
+    if (!res.ok) {
+      console.warn('ShowBox: relay /cookies HTTP ' + res.status + ' (' + origin + ')');
+      return [];
+    }
+    var data = await res.json();
+    var arr = (data && Array.isArray(data.cookies)) ? data.cookies : [];
+    var filtered = dedupeCookies(arr, true).list;
+    try { globalThis.__SHOWBOX_REMOTE_COOKIES = { key: cacheKey, ts: now, cookies: filtered }; } catch (e) { /* ignore */ }
+    return filtered;
+  } catch (e) {
+    console.warn('ShowBox: relay /cookies failed: ' + formatErr(e) + ' (' + origin + ')');
+    return [];
+  }
+}
+
+async function resolveAvailableCookies() {
+  var remote = await fetchRelayCookies();
+  var st = {};
+  try { st = globalThis.SCRAPER_SETTINGS || {}; } catch (e) { st = {}; }
+  var localSources = [st.febboxCookie, st.febboxCookie2, st.febboxCookie3, st.febboxCookie4, st.febboxCookies];
+  var combined = dedupeCookies(remote.concat(localSources), true);
+  return { cookies: combined.list, expiredCount: combined.expiredCount };
+}
+
+function cookieRotationMode() {
+  try {
+    var st = globalThis.SCRAPER_SETTINGS || {};
+    var m = st.cookieRotation ? String(st.cookieRotation).trim().toLowerCase() : '';
+    if (m === 'random' || m === 'failover' || m === 'round-robin') return m;
+  } catch (e) { /* ignore */ }
+  return 'round-robin';
+}
+
+function resetCookieRotation() {
+  try { globalThis.__SHOWBOX_COOKIE_INDEX = 0; } catch (e) { /* ignore */ }
+  clearRemoteCookieCache();
+}
+
+function orderedFebCookies(overrideList) {
+  var list = Array.isArray(overrideList) ? overrideList : febCookies();
+  if (!list.length) return [{ cookie: '', slot: 0, total: 0 }];
+  var mode = cookieRotationMode();
+  var start = 0;
+  if (mode === 'failover') {
+    start = 0;
+  } else if (mode === 'random') {
+    start = Math.floor(Math.random() * list.length);
+  } else {
+    var cur = 0;
+    try { cur = Number(globalThis.__SHOWBOX_COOKIE_INDEX) || 0; } catch (e) { cur = 0; }
+    start = ((cur % list.length) + list.length) % list.length;
+    try { globalThis.__SHOWBOX_COOKIE_INDEX = (start + 1) % list.length; } catch (e) { /* ignore */ }
+  }
+  var out = [];
+  for (var i = 0; i < list.length; i++) {
+    var idx = (start + i) % list.length;
+    out.push({ cookie: list[idx], slot: idx + 1, total: list.length });
+  }
+  return out;
 }
 
 // Build the Cookie header value for FebCloud from a raw ui-cookie value.
@@ -721,13 +886,14 @@ function parseFileQualities(html) {
     if (!urlM || !urlM[1]) continue;
     var nameM = seg.match(/class="[^"]*\bname\b[^"]*"[^>]*>([\s\S]*?)</i);
     var speedM = seg.match(/class="[^"]*\bspeed\b[^"]*"[^>]*>[\s\S]*?<span[^>]*>([\s\S]*?)</i);
-    var sizeM = seg.match(/class="[^"]*\bsize\b[^"]*"[^>]*>([\s\S]*?)</i);
+    var sizeM = seg.match(/class="[^"]*\b(?:file_)?size\b[^"]*"[^>]*>([\s\S]*?)<\/(?:span|div|p|td|li|b|strong)>/i);
+    var rawSize = sizeM ? sizeM[1].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() : '';
     out.push({
       url: urlM[1],
       quality: qualM ? qualM[1] : '',
       name: nameM ? nameM[1].trim() : '',
       speed: speedM ? speedM[1].trim() : '',
-      size: sizeM ? sizeM[1].trim() : ''
+      size: formatFileSize(rawSize) || rawSize
     });
   }
   return out;
@@ -805,43 +971,13 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
 /* ============================== Core flow (resolved info -> streams) ============================== */
 
-async function showboxStreams(info, type, season, episode) {
+async function resolveFebStreamsForCookie(shareKey, isSeries, season, episode, cand, cookie, diag) {
   var streams = [];
-  var isSeries = type === 'tv' || type === 'series';
-  var cookie = febCookie();
-  var cookieFlag = ' | cookie=' + (cookie ? 'yes' : 'no');
-
-  // 1) Search ShowBox by title
-  var titles = (info && info.titles) || [];
-  if (!titles.length) return debugStream('no search titles' + cookieFlag);
-  var searchType = isSeries ? 'tv' : 'movie';
-  var hits = [];
-  var seenId = {};
-  for (var ti = 0; ti < titles.length; ti++) {
-    var found = await showboxSearch(titles[ti], searchType, 1, 20);
-    var arr = Array.isArray(found) ? found : (found && (found.list || found.items || found.data)) || [];
-    if (!Array.isArray(arr)) continue;
-    for (var fi = 0; fi < arr.length; fi++) {
-      var it = arr[fi];
-      if (it && it.id && !seenId[it.id]) { seenId[it.id] = true; hits.push(it); }
-    }
-    if (hits.length) break; // first title with results wins (titles are ordered by preference)
-  }
-  if (!hits.length) return debugStream('search 0 hits for ' + titles.join('/') + cookieFlag);
-
-  // pick best candidate (simple: prefer exact title match; ShowBox results are already ranked)
-  var cand = hits[0];
-
-  // 2) Bridge to FebBox share key
-  var bridgeDiag = {};
-  var shareKey = await showboxShareKey(cand.id, cand.box_type, bridgeDiag);
-  if (!shareKey) return debugStream((bridgeDiag.error || 'bridge returned null shareKey') + ' | id=' + cand.id + cookieFlag);
-
   // 3) FebCloud file list -> locate video file(s)
-  var listDiag = {};
-  var fileList = await febFileList(shareKey, 0, cookie, listDiag);
+  var fileList = await febFileList(shareKey, 0, cookie, diag);
   if (!Array.isArray(fileList) || !fileList.length) {
-    return debugStream((listDiag.error || 'file_share_list returned 0 files') + cookieFlag);
+    if (diag && !diag.error) diag.error = 'file_share_list returned 0 files';
+    return { streams: streams, noVideoFiles: false };
   }
 
   // For series, navigate into season folder if present; else pick video files.
@@ -871,33 +1007,120 @@ async function showboxStreams(info, type, season, episode) {
   } else {
     targetFiles = fileList.filter(function (f) { return f && !f.is_dir && /\.(mp4|mkv|avi|ts|mov)$/i.test(fileDisplayName(f)); });
   }
-  if (!targetFiles.length) return debugStream('no video files in share' + cookieFlag);
+  if (!targetFiles.length) {
+    if (diag) diag.error = 'no video files in share';
+    return { streams: streams, noVideoFiles: true };
+  }
 
   // 4) For each target file, get quality list -> stream URLs
   var maxFiles = Math.min(targetFiles.length, 3);
   var qualDiag = {};
+  var seenUrl = {};
   for (var fi2 = 0; fi2 < maxFiles; fi2++) {
     var file = targetFiles[fi2];
+    var fileName = fileDisplayName(file);
+    var rel = parseReleaseInfo(fileName);
+    var fSize = fileSizeLabel(file);
     var quals = await febVideoQualities(shareKey, file.fid, cookie, qualDiag);
     if (!Array.isArray(quals) || !quals.length) continue;
     for (var qi = 0; qi < quals.length; qi++) {
       var q = quals[qi];
-      if (!q || !q.url) continue;
+      if (!q || !q.url || seenUrl[q.url]) continue;
+      seenUrl[q.url] = true;
+      var qLabel = String((q.quality || '') + ' ' + (q.name || '')).trim();
+      var isOrg = /\borg\b|original/i.test(qLabel);
       var quality = qualityFromLabel(q.quality || q.name);
-      streams.push({
-        name: 'ShowBox · FebBox',
-        title: [isSeries ? ('Tập ' + (episode || 1)) : 'Full', quality, q.size].filter(Boolean).join(' • ') + (cand.title ? ' • ' + cand.title : ''),
+      if (!quality && isOrg && rel.resolution) quality = rel.resolution;
+      var isOriginalMatch = isOrg || !rel.resolution || (quality && quality === rel.resolution);
+      var size = formatFileSize(q.size) || (isOriginalMatch ? fSize : '');
+      var formatTag = /\.m3u8/i.test(q.url) ? 'HLS' : (rel.container || (/\.mkv/i.test(q.url) ? 'MKV' : 'MP4'));
+      var tags = isOriginalMatch
+        ? [size, rel.source, rel.videoCodec, rel.hdr, rel.audio, (!rel.source && !rel.videoCodec && !rel.audio ? formatTag : '')].filter(Boolean)
+        : [size, formatTag].filter(Boolean);
+      var fullTitle = [
+        isSeries ? ('Tập ' + (episode || 1)) : 'Full',
+        quality || 'HD'
+      ].concat(tags).concat(fileName || cand.title ? [fileName || cand.title] : []).filter(Boolean).join(' • ');
+      var streamObj = {
+        name: tags.length ? ('ShowBox · ' + tags.join(' · ')) : 'ShowBox · FebBox',
+        title: fullTitle,
+        description: fullTitle,
         url: q.url,
         quality: quality || 'HD',
         type: /\.m3u8/i.test(q.url) ? 'hls' : 'mp4',
         language: 'en',
         provider: 'ShowBox',
         headers: { 'User-Agent': FEB_UA, 'Referer': 'https://www.febcloud.com/', 'Cookie': febCookieHeader(cookie) }
-      });
+      };
+      if (size) streamObj.size = size;
+      streams.push(streamObj);
     }
   }
-  if (!streams.length) return debugStream((qualDiag.error || '0 playable qualities returned') + cookieFlag);
-  return streams;
+  if (!streams.length && diag) {
+    diag.error = qualDiag.error || '0 playable qualities returned';
+  }
+  streams.sort(function (a, b) {
+    var qa = qualityRank(a.quality);
+    var qb = qualityRank(b.quality);
+    if (qb !== qa) return qb - qa;
+    return parseSizeToBytes(b.size) - parseSizeToBytes(a.size);
+  });
+  return { streams: streams, noVideoFiles: false };
+}
+
+async function showboxStreams(info, type, season, episode) {
+  var isSeries = type === 'tv' || type === 'series';
+  var resolved = await resolveAvailableCookies();
+  var cookies = resolved.cookies;
+  var cookieFlag = ' | cookie=' + (cookies.length ? ('yes' + (cookies.length > 1 ? '(' + cookies.length + ')' : '')) : (resolved.expiredCount ? 'expired' : 'no'));
+
+  // 1) Search ShowBox by title
+  var titles = (info && info.titles) || [];
+  if (!titles.length) return debugStream('no search titles' + cookieFlag);
+  var searchType = isSeries ? 'tv' : 'movie';
+  var hits = [];
+  var seenId = {};
+  for (var ti = 0; ti < titles.length; ti++) {
+    var found = await showboxSearch(titles[ti], searchType, 1, 20);
+    var arr = Array.isArray(found) ? found : (found && (found.list || found.items || found.data)) || [];
+    if (!Array.isArray(arr)) continue;
+    for (var fi = 0; fi < arr.length; fi++) {
+      var it = arr[fi];
+      if (it && it.id && !seenId[it.id]) { seenId[it.id] = true; hits.push(it); }
+    }
+    if (hits.length) break; // first title with results wins (titles are ordered by preference)
+  }
+  if (!hits.length) return debugStream('search 0 hits for ' + titles.join('/') + cookieFlag);
+
+  // pick best candidate (simple: prefer exact title match; ShowBox results are already ranked)
+  var cand = hits[0];
+
+  // 2) Bridge to FebBox share key
+  var bridgeDiag = {};
+  var shareKey = await showboxShareKey(cand.id, cand.box_type, bridgeDiag);
+  if (!shareKey) return debugStream((bridgeDiag.error || 'bridge returned null shareKey') + ' | id=' + cand.id + cookieFlag);
+
+  // 3-4) FebCloud lookup with cookie rotation + automatic failover
+  if (!cookies.length && resolved.expiredCount > 0) {
+    return debugStream('all configured cookies expired' + cookieFlag);
+  }
+  var attempts = orderedFebCookies(cookies);
+  var lastErr = '';
+  for (var ai = 0; ai < attempts.length; ai++) {
+    var attempt = attempts[ai];
+    var attemptDiag = {};
+    var res = await resolveFebStreamsForCookie(shareKey, isSeries, season, episode, cand, attempt.cookie, attemptDiag);
+    if (res.streams.length) return res.streams;
+    if (res.noVideoFiles) {
+      lastErr = attemptDiag.error || 'no video files in share';
+      break;
+    }
+    lastErr = attemptDiag.error || '0 playable qualities returned';
+    if (ai + 1 < attempts.length) {
+      console.warn('ShowBox: cookie #' + attempt.slot + '/' + attempt.total + ' failed (' + lastErr + '), rotating to next cookie');
+    }
+  }
+  return debugStream((lastErr || '0 playable qualities returned') + cookieFlag);
 }
 
 // FebCloud's file_share_list returns the display name as `file_name` (the live API
@@ -908,6 +1131,140 @@ function fileDisplayName(file) {
   if (file.file_name != null) return String(file.file_name);
   if (file.name != null) return String(file.name);
   return '';
+}
+
+function fileSizeLabel(file) {
+  if (!file) return '';
+  if (file.file_size != null) return formatFileSize(file.file_size);
+  if (file.size != null) return formatFileSize(file.size);
+  return '';
+}
+
+function formatFileSize(val) {
+  if (val == null) return '';
+  var s = String(val).trim();
+  if (!s) return '';
+  var unitM = s.match(/^(\d+(?:\.\d+)?)\s*(tb|gb|mb|kb|b)$/i);
+  if (unitM) {
+    var num = parseFloat(unitM[1]);
+    var unit = unitM[2].toUpperCase();
+    if (!isFinite(num) || num <= 0) return '';
+    return unitM[1] + ' ' + unit;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    var bytes = Number(s);
+    if (!isFinite(bytes) || bytes <= 0) return '';
+    var KB = 1024;
+    var MB = KB * 1024;
+    var GB = MB * 1024;
+    var TB = GB * 1024;
+    if (bytes >= TB) {
+      var tb = bytes / TB;
+      return tb.toFixed(tb >= 10 ? 1 : 2) + ' TB';
+    }
+    if (bytes >= GB) {
+      var gb = bytes / GB;
+      return gb.toFixed(gb >= 10 ? 1 : 2) + ' GB';
+    }
+    if (bytes >= MB) {
+      return (bytes / MB).toFixed(1) + ' MB';
+    }
+    if (bytes >= KB) {
+      return Math.round(bytes / KB) + ' KB';
+    }
+    return Math.round(bytes) + ' B';
+  }
+  return '';
+}
+
+function parseSizeToBytes(val) {
+  if (val == null) return 0;
+  var s = String(val).trim();
+  if (!s) return 0;
+  var m = s.match(/^(\d+(?:\.\d+)?)\s*(tb|gb|mb|kb|b)?$/i);
+  if (!m) return 0;
+  var num = parseFloat(m[1]);
+  if (!isFinite(num) || num <= 0) return 0;
+  var unit = (m[2] || 'B').toUpperCase();
+  var mult = 1;
+  if (unit === 'KB') mult = 1024;
+  else if (unit === 'MB') mult = 1024 * 1024;
+  else if (unit === 'GB') mult = 1024 * 1024 * 1024;
+  else if (unit === 'TB') mult = 1024 * 1024 * 1024 * 1024;
+  return num * mult;
+}
+
+function parseReleaseInfo(filename) {
+  var name = String(filename || '');
+  var resolution = qualityFromLabel(name);
+
+  var source = '';
+  if (/\bremux\b/i.test(name)) source = 'REMUX';
+  else if (/\b(?:uhd[\s._-]*)?(?:blu-?ray|bdrip|brrip)\b/i.test(name)) source = 'BluRay';
+  else if (/\bweb[\s._-]*dl\b/i.test(name)) source = 'WEB-DL';
+  else if (/\bweb[\s._-]*rip\b/i.test(name)) source = 'WEBRip';
+  else if (/\bhdtv\b/i.test(name)) source = 'HDTV';
+  else if (/\bdvdrip\b/i.test(name)) source = 'DVDRip';
+
+  var videoCodec = '';
+  if (/\bav1\b/i.test(name)) videoCodec = 'AV1';
+  else if (/\b(?:hevc|h\.?265|x265)\b/i.test(name)) videoCodec = 'HEVC';
+  else if (/\b(?:avc|h\.?264|x264)\b/i.test(name)) videoCodec = 'H.264';
+  else if (/\bvp9\b/i.test(name)) videoCodec = 'VP9';
+  else if (/\bmpeg-?2\b/i.test(name)) videoCodec = 'MPEG-2';
+  else if (/\b(?:xvid|divx)\b/i.test(name)) videoCodec = 'XviD';
+
+  var hdrParts = [];
+  if (/\b(?:dovi|dolby[\s._-]*vision|dv)\b/i.test(name)) hdrParts.push('DV');
+  if (/\bhdr10(?:\+|[\s._-]*plus\b)/i.test(name)) hdrParts.push('HDR10+');
+  else if (/\bhdr10\b/i.test(name)) hdrParts.push('HDR10');
+  else if (/\bhdr\b/i.test(name)) hdrParts.push('HDR');
+  else if (/\bhlg\b/i.test(name)) hdrParts.push('HLG');
+  var hdr = hdrParts.join(' · ');
+
+  var audioCodec = '';
+  if (/\btruehd\b/i.test(name)) audioCodec = 'TrueHD';
+  else if (/\bdts[\s._-]*hd[\s._-]*ma\b/i.test(name)) audioCodec = 'DTS-HD MA';
+  else if (/\bdts[\s._-]*hd\b/i.test(name)) audioCodec = 'DTS-HD';
+  else if (/\bdts[\s._:-]*x\b/i.test(name)) audioCodec = 'DTS:X';
+  else if (/\bdts\b/i.test(name)) audioCodec = 'DTS';
+  else if (/\b(?:ddp|dd\+|e-?ac-?3)(?=[\s._-]*(?:[257]\.[01])|\b)/i.test(name)) audioCodec = 'EAC3';
+  else if (/\b(?:ac-?3|dd)(?=[\s._-]*(?:[257]\.[01])\b|\b)/i.test(name)) audioCodec = 'AC3';
+  else if (/\bflac\b/i.test(name)) audioCodec = 'FLAC';
+  else if (/\bopus\b/i.test(name)) audioCodec = 'Opus';
+  else if (/\baac\b/i.test(name)) audioCodec = 'AAC';
+  else if (/\bmp3\b/i.test(name)) audioCodec = 'MP3';
+  else if (/\b(?:l?pcm)\b/i.test(name)) audioCodec = 'PCM';
+
+  var chM = name.match(/(?:^|[\s._a-z+])(7\.1|5\.1|2\.1|2\.0)(?:[\s._-]|$)/i);
+  var channels = chM ? chM[1] : '';
+  var atmos = /\batmos\b/i.test(name) ? 'Atmos' : '';
+  var audioParts = [];
+  if (audioCodec) audioParts.push(audioCodec);
+  if (channels) audioParts.push(channels);
+  if (atmos) audioParts.push(atmos);
+  var audio = audioParts.join(' ');
+
+  var extM = name.match(/\.(mkv|mp4|avi|ts|m2ts|mov)$/i);
+  var container = extM ? (extM[1].toUpperCase() === 'M2TS' ? 'TS' : extM[1].toUpperCase()) : '';
+
+  return {
+    resolution: resolution,
+    source: source,
+    videoCodec: videoCodec,
+    hdr: hdr,
+    audio: audio,
+    container: container
+  };
+}
+
+function qualityRank(q) {
+  var s = String(q || '').toUpperCase();
+  if (s === '4K' || s.indexOf('2160') >= 0) return 4;
+  if (s.indexOf('1080') >= 0) return 3;
+  if (s.indexOf('720') >= 0) return 2;
+  if (s.indexOf('480') >= 0) return 1;
+  return 0;
 }
 
 function episodeMatches(file, epNum) {
@@ -936,10 +1293,46 @@ async function onSettings() {
     {
       type: 'text',
       key: 'febboxCookie',
-      label: 'FebBox / FebCloud Cookie (ui)',
-      description: 'Paste your FebCloud/FebBox ui cookie value (raw eyJ... token or ui=...). Required for full quality (including 4K) and quota.',
+      label: 'FebBox / FebCloud Cookie #1 (or comma/newline list)',
+      description: 'Paste your FebCloud/FebBox ui cookie (raw eyJ... token or ui=...). You can also paste multiple cookies separated by commas or newlines here, or use slots #2-#4 below.',
       placeholder: 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9...',
       isPassword: true
+    },
+    {
+      type: 'text',
+      key: 'febboxCookie2',
+      label: 'FebBox / FebCloud Cookie #2 (optional)',
+      description: 'Additional ui cookie for rotation and automatic failover.',
+      placeholder: 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9...',
+      isPassword: true
+    },
+    {
+      type: 'text',
+      key: 'febboxCookie3',
+      label: 'FebBox / FebCloud Cookie #3 (optional)',
+      description: 'Additional ui cookie for rotation and automatic failover.',
+      placeholder: 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9...',
+      isPassword: true
+    },
+    {
+      type: 'text',
+      key: 'febboxCookie4',
+      label: 'FebBox / FebCloud Cookie #4 (optional)',
+      description: 'Additional ui cookie for rotation and automatic failover.',
+      placeholder: 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9...',
+      isPassword: true
+    },
+    {
+      type: 'select',
+      key: 'cookieRotation',
+      label: 'Cookie Rotation Mode',
+      description: 'How multiple cookies are chosen on each request (failed cookies always fall over to the next one).',
+      defaultValue: 'round-robin',
+      options: [
+        { label: 'Round-robin (cycle each request + failover)', value: 'round-robin' },
+        { label: 'Random (pick randomly + failover)', value: 'random' },
+        { label: 'Failover only (prefer Cookie #1)', value: 'failover' }
+      ]
     },
     {
       type: 'text',
@@ -947,6 +1340,14 @@ async function onSettings() {
       label: 'Share Bridge Relay URL (optional)',
       description: 'The default bridge (showbox.media/index/share_link) is behind a Cloudflare challenge that blocks some networks. The plugin already falls back to a direct-to-origin endpoint automatically; if that is still blocked on your network, point this at a relay you control that can reach showbox.media (it is tried BEFORE the default bridge).',
       placeholder: 'https://your-relay.example.com/index/share_link'
+    },
+    {
+      type: 'text',
+      key: 'relayToken',
+      label: 'Relay Auth Token (optional, for central cookies)',
+      description: 'Matches RELAY_TOKEN on your Render relay. When set alongside Share Bridge Relay URL, fetches healthy cookies centrally from <relay>/cookies.',
+      placeholder: 'your-relay-secret-token',
+      isPassword: true
     },
     {
       type: 'text',
@@ -989,6 +1390,9 @@ if (typeof module !== 'undefined' && module.exports) {
     qualityFromLabel: qualityFromLabel,
     episodeMatches: episodeMatches,
     fileDisplayName: fileDisplayName,
+    formatFileSize: formatFileSize,
+    parseSizeToBytes: parseSizeToBytes,
+    parseReleaseInfo: parseReleaseInfo,
     showboxRequest: showboxRequest,
     showboxSearch: showboxSearch,
     showboxMovieDetail: showboxMovieDetail,
@@ -998,7 +1402,14 @@ if (typeof module !== 'undefined' && module.exports) {
     fetchBridgeEndpoint: fetchBridgeEndpoint,
     showboxShareKey: showboxShareKey,
     febFileList: febFileList,
-    febVideoQualities: febVideoQualities
+    febVideoQualities: febVideoQualities,
+    febCookies: febCookies,
+    orderedFebCookies: orderedFebCookies,
+    cookieRotationMode: cookieRotationMode,
+    resetCookieRotation: resetCookieRotation,
+    isCookieExpired: isCookieExpired,
+    fetchRelayCookies: fetchRelayCookies,
+    clearRemoteCookieCache: clearRemoteCookieCache
   };
 }
 if (typeof globalThis !== 'undefined') { globalThis.getStreams = getStreams; globalThis.onSettings = onSettings; }

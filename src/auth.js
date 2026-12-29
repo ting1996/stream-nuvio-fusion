@@ -154,8 +154,12 @@ function createAccessKeyMiddleware(accessKey) {
     }
 
     // Keep /health and bare / publicly reachable for Render and Docker health checks.
-    const isBareRoot = pathname === '/' && !searchParams.has('id') && !searchParams.has('type');
-    if (pathname === '/health' || isBareRoot) {
+    // /cookies and /health/cookies enforce their own fail-closed RELAY_TOKEN auth
+    // so ShowBox's `origin + '/cookies'` request works seamlessly even with ACCESS_KEY set.
+    const normPath = pathname.replace(/\/+$/, '') || '/';
+    const isBareRoot = normPath === '/' && !searchParams.has('id') && !searchParams.has('type');
+    const isRelayTokenRoute = normPath === '/cookies' || normPath === '/health/cookies';
+    if (normPath === '/health' || isBareRoot || isRelayTokenRoute) {
       req.authenticated = false;
       if (req.authPrefix === undefined) req.authPrefix = '';
       next();

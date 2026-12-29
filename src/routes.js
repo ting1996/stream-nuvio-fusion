@@ -8,9 +8,11 @@ const cinemeta = require('./cinemeta');
 const { cached, getJson, getCache, setCache } = require('./utils');
 const { buildManifest, enabledProviders } = require('./manifest');
 const { createShowboxRelayHandler } = require('./showbox-relay');
+const { createCookieManager, parseEnvCookies } = require('./showbox-cookies');
 const { createAccessKeyMiddleware } = require('./auth');
 
 const showboxRelay = createShowboxRelayHandler(CONFIG.showboxRelay);
+const cookieManager = createCookieManager({ env: process.env });
 
 // ---------- Khởi tạo provider ----------
 const CTORS = {
@@ -108,6 +110,8 @@ router.get('/logo.svg', (req, res) => {
 });
 
 router.get('/index/share_link', showboxRelay);
+router.get('/cookies', (req, res) => cookieManager.handleCookies(req, res));
+router.get('/health/cookies', (req, res) => cookieManager.handleHealthCookies(req, res));
 
 router.get('/health', (req, res) => {
   const authRequired = Boolean(req.authRequired || CONFIG.accessKey);
@@ -125,10 +129,16 @@ router.get('/health', (req, res) => {
     authRequired,
     providers: Object.keys(providers),
     xem20Relay: Boolean(PROVIDERS.xem20 && PROVIDERS.xem20.relayUrl),
+    showboxCookies: {
+      configured: parseEnvCookies(process.env).length,
+      relayTokenSet: Boolean((process.env.RELAY_TOKEN || '').trim())
+    },
     endpoints: {
       manifest: '/manifest.json',
       nuvioPlugin: '/nuvio-plugin/manifest.json',
-      showboxRelay: '/index/share_link'
+      showboxRelay: '/index/share_link',
+      showboxCookies: '/cookies',
+      showboxCookiesHealth: '/health/cookies'
     }
   });
 });
@@ -191,6 +201,9 @@ router.get('/', (req, res) => {
      <h3>ShowBox Share-Bridge Relay (Cloudflare bypass)</h3>
      <p><code>${base}/index/share_link</code></p>
      <p>Origin: <code>https://${CONFIG.showboxRelay.originIp}/index/share_link</code> (Host: <code>${CONFIG.showboxRelay.originHost}</code>)</p>
+     <h3>ShowBox Central Cookie Manager (RELAY_TOKEN auth)</h3>
+     <p>Pool: <code>${origin}/cookies</code> · Health: <code>${origin}/health/cookies</code></p>
+     <p>Configured cookie slots: <b>${parseEnvCookies(process.env).length}</b> · <code>RELAY_TOKEN</code>: <b>${(process.env.RELAY_TOKEN || '').trim() ? 'set' : 'NOT SET'}</b></p>
      <h3>Health Check</h3>
      <p><code>${origin}/health</code></p>
      <h3>VietStream Providers</h3><ul>${rows}</ul>

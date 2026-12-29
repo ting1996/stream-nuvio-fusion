@@ -30,6 +30,8 @@ Or in the Render Dashboard: **New → Blueprint → connect `ting1996/stream-nuv
 | `GET /nuvio-plugin/manifest.json` | Unified Nuvio plugin repository manifest (**VietStream** + **ShowBox / FebBox**) |
 | `GET /nuvio-plugin/providers/*.js` | Hosted QuickJS scraper files (`vietstream.js`, `showbox.js`) |
 | `GET /index/share_link?id=<id>&type=<type>` | ShowBox share-bridge relay (direct-to-origin Cloudflare bypass) |
+| `GET /cookies` | ShowBox central FebBox cookie pool (`RELAY_TOKEN` auth; fail-closed `503` if unset) |
+| `GET /health/cookies` | ShowBox cookie JWT expiry & live FebCloud check (`RELAY_TOKEN` auth; `?refresh=1`, `?strict=1`, `?notify=1`) |
 
 ## Nuvio Setup
 
@@ -81,7 +83,28 @@ Clients can authenticate in any of these ways:
 
 When `ACCESS_KEY` is unset or empty, the service remains publicly accessible.
 
-> Both `GET /health` and bare `GET /` return a minimal `{ ok: true, service: 'stream-nuvio-fusion', authRequired: true }` response without authentication, so Render services configured with either `/` or `/health` as their Health Check Path deploy smoothly. Root relay queries (`/?id=...&type=...`) still require the key.
+> Both `GET /health` and bare `GET /` return a minimal `{ ok: true, service: 'stream-nuvio-fusion', authRequired: true }` response without authentication, so Render services configured with either `/` or `/health` as their Health Check Path deploy smoothly. Root relay queries (`/?id=...&type=...`) still require the key. `GET /cookies` and `GET /health/cookies` enforce their own fail-closed `RELAY_TOKEN` authentication so ShowBox's `origin + '/cookies'` request works seamlessly even when `ACCESS_KEY` is enabled.
+
+## ShowBox Central Cookie Manager & Health Checker
+
+Instead of updating FebBox `ui` cookies separately on every TV/phone, store them once in Render:
+
+1. In **Render Dashboard → Environment**, configure:
+   - `RELAY_TOKEN` — long random secret (required; `/cookies` and `/health/cookies` return `503` if unset).
+   - `FEBBOX_COOKIES` — one or more `ui` cookies separated by commas or newlines (also accepts `FEBBOX_COOKIE`, `FEBBOX_COOKIE_2`..`_4`).
+   - `ALERT_WARN_DAYS` *(optional, default `30`)* — days before JWT expiration to flag `expiringSoon`.
+   - `ALERT_WEBHOOK_URL` *(optional)* — Discord/Slack/generic webhook URL for `?notify=1` alerts.
+2. In Nuvio → **ShowBox / FebBox → ⚙️ Settings**, set:
+   - **Share Bridge Relay URL**: `https://<your-service>.onrender.com/index/share_link` (or `/<ACCESS_KEY>/index/share_link` if `ACCESS_KEY` is set)
+   - **Relay Auth Token**: the same `RELAY_TOKEN` value (cached 5 min on-device; merges with and falls back to local cookie slots #1–#4).
+3. Monitor cookie validity (never returns raw cookie strings or tokens):
+   ```bash
+   curl -H "Authorization: Bearer YOUR_RELAY_TOKEN" \
+     "https://<your-service>.onrender.com/health/cookies?strict=1&notify=1"
+   ```
+   - `?refresh=1` bypasses the 5-minute health cache.
+   - `?strict=1` returns HTTP `503` when any cookie is invalid, revoked, or expiring soon.
+   - `?notify=1` posts a sanitized alert summary to `ALERT_WEBHOOK_URL` when unhealthy.
 
 ## Environment Variables
 
@@ -101,6 +124,10 @@ When `ACCESS_KEY` is unset or empty, the service remains publicly accessible.
 | `OPHIM_API_URL` | `https://www.ophim.live` | OPhim API |
 | `VNSTREAM_API_URL` | *(cobephim API)* | VnStream API |
 | `VNSTREAM_SITE_URL` | `https://cobephim.help` | VnStream site URL |
+| `RELAY_TOKEN` | — | Secret token protecting `/cookies` and `/health/cookies` (fail-closed `503` if unset) |
+| `FEBBOX_COOKIES` | — | Comma/newline-separated FebBox `ui` cookies for central rotation (also reads `FEBBOX_COOKIE`, `_2`..`_4`) |
+| `ALERT_WARN_DAYS` | `30` | Days before JWT expiry to flag `expiringSoon` in `/health/cookies` |
+| `ALERT_WEBHOOK_URL` | — | Optional Discord/Slack/generic webhook URL for `/health/cookies?notify=1` alerts |
 | `SHOWBOX_ORIGIN_IP` | `40.160.33.57` | ShowBox origin IP for Cloudflare bypass |
 | `SHOWBOX_ORIGIN_HOST` | `www.showbox.media` | `Host` header sent to ShowBox origin |
 | `SHOWBOX_RELAY_TIMEOUT` | `15000` | Upstream timeout for `/index/share_link` (ms) |
